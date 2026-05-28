@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>냥냥이 범퍼카 - 고양이를 쳐라!</title>
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #2c3e50;
+            overflow: hidden;
+            font-family: 'Malgun Gothic', sans-serif;
+        }
+        #gameContainer { position: relative; }
+        #gameCanvas {
+            background-color: #7f8c8d;
+            border: 10px solid #ecf0f1;
+            border-radius: 15px;
+            display: block;
+        }
+        .overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            border-radius: 15px;
+            z-index: 10;
+        }
+        button {
+            padding: 15px 30px; font-size: 20px;
+            background-color: #f1c40f; color: #2c3e50;
+            border: none; border-radius: 8px;
+            cursor: pointer; font-weight: bold;
+        }
+        .hidden { display: none !important; }
+        #uiStats {
+            position: absolute; top: 15px; left: 15px;
+            color: white; font-weight: bold; font-size: 18px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <div id="uiStats">
+        Score: <span id="scoreVal">0</span> | Lives: <span id="lifeVal">3</span>
+    </div>
+
+    <div id="startScreen" class="overlay">
+        <h1 style="color: #f1c40f;">🐱 냥냥이 범퍼카</h1>
+        <p>고양이를 치면 점수가 올라갑니다!</p>
+        <p style="font-size: 0.9em; color: #bdc3c7;">(놓치면 생명이 깎여요!)</p>
+        <button onclick="startGame()">도전 시작!</button>
+    </div>
+
+    <div id="gameOverScreen" class="overlay hidden">
+        <h1>게임 종료!</h1>
+        <p id="finalScore" style="font-size: 24px;">최종 점수: 0</p>
+        <button onclick="startGame()">다시 도전</button>
+    </div>
+
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const startScreen = document.getElementById("startScreen");
+    const gameOverScreen = document.getElementById("gameOverScreen");
+    const scoreVal = document.getElementById("scoreVal");
+    const lifeVal = document.getElementById("lifeVal");
+    const finalScoreText = document.getElementById("finalScore");
+
+    let score, lives, gameOver, shakeTime, carX, enemies, enemySpeed, animationId;
+    const carWidth = 40;
+    const carHeight = 70;
+    const carY = canvas.height - 110;
+    const carSpeed = 8; // 속도 약간 상향
+    let keys = {};
+
+    document.addEventListener("keydown", (e) => keys[e.code] = true);
+    document.addEventListener("keyup", (e) => keys[e.code] = false);
+
+    function startGame() {
+        startScreen.classList.add("hidden");
+        gameOverScreen.classList.add("hidden");
+        
+        score = 0;
+        lives = 3;
+        gameOver = false;
+        shakeTime = 0;
+        carX = canvas.width / 2 - carWidth / 2;
+        enemies = [];
+        enemySpeed = 4;
+        
+        updateUI();
+        if (animationId) cancelAnimationFrame(animationId);
+        render();
+    }
+
+    function updateUI() {
+        scoreVal.innerText = score;
+        lifeVal.innerText = lives;
+    }
+
+    function spawnEnemy() {
+        if (Math.random() < 0.03) {
+            let x = Math.random() * (canvas.width - 40);
+            let colors = ['#e67e22', '#34495e', '#ecf0f1', '#f1c40f'];
+            enemies.push({ 
+                x: x, y: -50, 
+                color: colors[Math.floor(Math.random() * colors.length)],
+                isHit: false, rotation: 0, vx: 0, vy: 0 
+            });
+        }
+    }
+
+    function update() {
+        if (gameOver) return;
+
+        // 자동차 이동
+        if (keys["ArrowLeft"] && carX > 0) carX -= carSpeed;
+        if (keys["ArrowRight"] && carX < canvas.width - carWidth) carX += carSpeed;
+
+        for (let i = 0; i < enemies.length; i++) {
+            let e = enemies[i];
+
+            if (!e.isHit) {
+                e.y += enemySpeed;
+                // 충돌 감지 (칠 때)
+                if (carX < e.x + 35 && carX + carWidth > e.x + 5 &&
+                    carY < e.y + 45 && carY + carHeight > e.y + 5) {
+                    
+                    e.isHit = true;
+                    e.vx = (Math.random() - 0.5) * 20; // 옆으로 확 날아감
+                    e.vy = -15; // 위로 솟구침
+                    score++;
+                    shakeTime = 10; // 살짝 흔들림
+                    updateUI();
+                    if (score % 10 === 0) enemySpeed += 0.5;
+                }
+                
+                // 놓쳤을 때
+                if (e.y > canvas.height) {
+                    enemies.splice(i, 1);
+                    lives--;
+                    updateUI();
+                    i--;
+                    if (lives <= 0) {
+                        gameOver = true;
+                        finalScoreText.innerText = "최종 점수: " + score;
+                        gameOverScreen.classList.remove("hidden");
+                    }
+                }
+            } else {
+                // 날아가는 애니메이션
+                e.y += e.vy;
+                e.x += e.vx;
+                e.vy += 0.8; // 중력 효과
+                e.rotation += 0.3;
+                
+                // 화면 밖으로 완전히 사라지면 제거
+                if (e.y > canvas.height + 100 || e.x < -100 || e.x > canvas.width + 100) {
+                    enemies.splice(i, 1);
+                    i--;
+                }
+            }
+        }
+        spawnEnemy();
+        if (shakeTime > 0) shakeTime--;
+    }
+
+    function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        
+        if (shakeTime > 0) {
+            ctx.translate((Math.random()-0.5)*5, (Math.random()-0.5)*5);
+        }
+
+        // 도로 배경
+        ctx.fillStyle = "#7f8c8d";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "#ecf0f1";
+        ctx.setLineDash([20, 30]);
+        ctx.beginPath(); ctx.moveTo(canvas.width/2, 0); ctx.lineTo(canvas.width/2, canvas.height); ctx.stroke();
+
+        // 자동차 디자인 (파란색 스포츠카로 변경)
+        ctx.fillStyle = "#3498db";
+        ctx.fillRect(carX, carY, carWidth, carHeight);
+        ctx.fillStyle = "#2c3e50"; ctx.fillRect(carX+5, carY+15, carWidth-10, 25); // 창문
+        ctx.fillStyle = "#f1c40f"; // 전조등
+        ctx.fillRect(carX+5, carY+5, 8, 5); ctx.fillRect(carX+carWidth-13, carY+5, 8, 5);
+
+        // 고양이들
+        for (let e of enemies) {
+            ctx.save();
+            ctx.translate(e.x + 20, e.y + 20);
+            if (e.isHit) ctx.rotate(e.rotation);
+            
+            ctx.fillStyle = e.color;
+            ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI*2); ctx.fill(); // 머리
+            ctx.fillRect(-12, -18, 6, 10); ctx.fillRect(6, -18, 6, 10); // 귀
+            
+            // 눈 (부딪히면 X 모양)
+            ctx.strokeStyle = e.isHit ? "black" : "white";
+            ctx.lineWidth = 2;
+            if (e.isHit) {
+                // X 눈
+                ctx.beginPath(); ctx.moveTo(-8, -4); ctx.lineTo(-2, 2); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-2, -4); ctx.lineTo(-8, 2); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(8, -4); ctx.lineTo(2, 2); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(2, -4); ctx.lineTo(8, 2); ctx.stroke();
+            } else {
+                ctx.fillStyle = "white";
+                ctx.beginPath(); ctx.arc(-5, -2, 2.5, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.arc(5, -2, 2.5, 0, Math.PI*2); ctx.fill();
+            }
+            ctx.restore();
+        }
+        ctx.restore();
+
+        if (!gameOver) {
+            update();
+            animationId = requestAnimationFrame(render);
+        }
+    }
+</script>
+</body>
+</html>
